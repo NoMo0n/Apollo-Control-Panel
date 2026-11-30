@@ -22,7 +22,7 @@
 //
 //  Wiring assumed: every switch / button connects its pin to GND when ON.
 //  The internal pull-ups are used, so no external resistors are needed.
-//  LED: pin -> resistor (220-1k ohm) -> LED anode, LED cathode -> GND.
+//  LED: pin -> LED anode (+), LED cathode (-) -> GND.
 // =============================================================================
 
 #include <PluggableUSB.h>

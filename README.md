@@ -32,7 +32,6 @@ It has two parts:
 | 3 × ON-OFF-ON toggle switches | The top row ("NORMAL"). Each one is two buttons, up and down. |
 | 3 × ON-OFF toggle switches | The bottom row ("EMER BYPASS / FUEL CELL HEATERS"). |
 | 1 × momentary push button with a built-in LED, or a button plus a separate LED | The **Master Alarm**. |
-| 1 × 220 Ω–1 kΩ resistor | For the LED. |
 | 3D-printed faceplate | The [Apollo Command Module Master Alarm Panel Section](https://makerworld.com/en/models/3021734-apollo-command-module-master-alarm-panel-section#profileId-3394991) model on MakerWorld. |
 
 ### Wiring
@@ -48,7 +47,7 @@ Every switch connects its pin to **GND** when it is ON. The firmware uses the ch
 | Top switch 2, up / down | 6 / 7 | A2 / A3 |
 | Top switch 3, up / down | 8 / 9 | A4 / A5 |
 | Master Alarm button | 10 | 11 |
-| Master Alarm LED | — | 12 → resistor → LED → GND |
+| Master Alarm LED | — | 12 → LED +, LED − → GND |
 
 For an ON-OFF-ON switch, wire its **middle (common) terminal to GND** and its two outer terminals to its two pins. In the middle (OFF) position, neither button is pressed.
 
