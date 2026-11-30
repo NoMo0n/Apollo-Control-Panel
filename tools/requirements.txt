@@ -1,0 +1,12 @@
+hidapi>=0.14
+psutil>=5.9
+PySide6-Essentials>=6.8
+pillow>=10.0        # build only: PyInstaller uses it to convert the icon
+pyinstaller>=6.0
+# Windows only: read the notification centre for "App notification" triggers
+winrt-runtime>=2.0; sys_platform == "win32"
+winrt-Windows.Foundation>=2.0; sys_platform == "win32"
+winrt-Windows.Foundation.Collections>=2.0; sys_platform == "win32"
+winrt-Windows.ApplicationModel>=2.0; sys_platform == "win32"
+winrt-Windows.UI.Notifications>=2.0; sys_platform == "win32"
+winrt-Windows.UI.Notifications.Management>=2.0; sys_platform == "win32"
