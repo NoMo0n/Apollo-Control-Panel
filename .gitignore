@@ -221,3 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Apollo LED
+app/build_assets/
+app/build/
+app/dist/
+*.hex

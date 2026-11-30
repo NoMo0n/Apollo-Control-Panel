@@ -67,24 +67,24 @@ class Launcher(threading.Thread):
         self.error = None
         self._last_bits = None
         self._last_fire = {}
-        self._stop = threading.Event()
+        self._stop_event = threading.Event()
 
     def stop(self):
-        self._stop.set()
+        self._stop_event.set()
 
     def run(self):
-        while not self._stop.is_set():
+        while not self._stop_event.is_set():
             targets = {k: v for k, v in (self.win.cfg.get("launch") or {}).items() if str(v).strip()}
             path = self.win.engine.path
             if not targets or not path:
                 self._last_bits = None            # re-prime: don't fire for switches already ON
-                self._stop.wait(0.5)
+                self._stop_event.wait(0.5)
                 continue
             try:
                 bits = read_buttons(path)
             except Exception:
                 self._last_bits = None
-                self._stop.wait(0.5)
+                self._stop_event.wait(0.5)
                 continue
             if self._last_bits is not None:
                 newly_on = bits & ~self._last_bits
@@ -97,7 +97,7 @@ class Launcher(threading.Thread):
                         self._last_fire[i] = time.monotonic()
                         self.fire(i, target)
             self._last_bits = bits
-            self._stop.wait(self.POLL)
+            self._stop_event.wait(self.POLL)
 
     def fire(self, i, target):
         try:

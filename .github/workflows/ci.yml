@@ -1,0 +1,117 @@
+name: CI
+
+# Tests and builds on every push and pull request.
+# Pushing a tag like v2.1.0 also publishes a GitHub Release with the downloads.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: app/requirements*.txt
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m pytest -v
+        env:
+          QT_QPA_PLATFORM: offscreen
+
+  firmware:
+    name: Compile firmware
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Install Adafruit AVR boards
+        run: |
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls https://adafruit.github.io/arduino-board-index/package_adafruit_index.json
+          arduino-cli core update-index
+          arduino-cli core install arduino:avr adafruit:avr
+      - name: Compile for ItsyBitsy 32u4 (5V and 3V)
+        run: |
+          arduino-cli compile --fqbn adafruit:avr:itsybitsy32u4_5V --output-dir out/5V firmware/apollo_switch
+          arduino-cli compile --fqbn adafruit:avr:itsybitsy32u4_3V --output-dir out/3V firmware/apollo_switch
+          mkdir firmware-hex
+          cp out/5V/apollo_switch.ino.hex firmware-hex/apollo_switch-itsybitsy32u4-5V.hex
+          cp out/3V/apollo_switch.ino.hex firmware-hex/apollo_switch-itsybitsy32u4-3V.hex
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: firmware-hex/*.hex
+
+  build-windows:
+    name: Build Windows app
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build
+        shell: cmd
+        run: call app\build_windows.bat
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Apollo-LED-Windows
+          path: app/dist/Apollo LED.exe
+
+  build-macos:
+    name: Build macOS app
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build
+        run: bash app/build_mac.sh
+      - name: Zip the .app (keeps its permissions and links)
+        run: ditto -c -k --keepParent "app/dist/Apollo LED.app" Apollo-LED-macOS.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Apollo-LED-macOS
+          path: Apollo-LED-macOS.zip
+
+  release:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [firmware, build-windows, build-macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Collect files
+        run: |
+          mkdir release
+          cp "artifacts/Apollo-LED-Windows/Apollo LED.exe" release/Apollo-LED-Windows.exe
+          cp artifacts/Apollo-LED-macOS/Apollo-LED-macOS.zip release/
+          cp artifacts/firmware/*.hex release/
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: release/*
+          generate_release_notes: true

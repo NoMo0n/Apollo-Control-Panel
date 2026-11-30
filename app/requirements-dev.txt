@@ -1,0 +1,5 @@
+# Tests and packaging (pip install -r requirements-dev.txt)
+-r requirements.txt
+pytest>=8.0
+pyinstaller>=6.0
+pillow>=10.0        # PyInstaller uses it to convert the icon to .ico / .icns

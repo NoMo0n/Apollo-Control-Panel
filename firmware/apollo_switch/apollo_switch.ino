@@ -10,7 +10,7 @@
 //
 //  LED: the computer sets it with a 1-byte HID output report:
 //         0 = off, 1 = on, 2 = slow blink, 3 = fast blink,
-//         4 = custom pattern (uploaded with feature command 0x05; see tools/led.py)
+//         4 = custom pattern (uploaded with feature command 0x05; see app/src/led.py)
 //       Blink speeds can be changed with feature command 0x04.
 //
 //  Key actions per button:

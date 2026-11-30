@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Apollo LED - companion app for the Apollo switch panel (PySide6).
 
-Pages:  LED      - what the panel's LED follows
+Pages:  LED      - triggers that drive the panel's LED, blink speeds, light patterns
+        Keys     - what each panel button types (stored on the panel) or opens
         Panel    - live digital twin of the hardware, for testing
-        Keys     - what each panel button types (stored on the panel)
         Settings - theme, start at login, about
 
 Closing the window hides it to the system tray (Windows) / menu bar (macOS);
