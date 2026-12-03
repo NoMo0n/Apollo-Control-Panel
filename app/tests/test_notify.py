@@ -22,3 +22,19 @@ def test_mac_badges_become_matchable_notes():
     assert len(w.matching("Slack, Teams")) == 1
     assert w.matching("Safari") == [] and w.matching("") == []
     assert {"Discord", "Safari", "Slack"} <= set(w.app_names())
+
+
+def test_clear_removes_queued_notifications_on_the_watcher_thread(monkeypatch):
+    import notify
+    monkeypatch.setattr(notify, "IS_MAC", False)
+    w = NotificationWatcher()
+    w.clear([5, 7])
+    removed = []
+
+    class FakeListener:
+        def remove_notification(self, nid):
+            removed.append(nid)
+    w._remove_requested(FakeListener())
+    assert sorted(removed) == [5, 7]
+    w._remove_requested(FakeListener())          # each id is removed once
+    assert sorted(removed) == [5, 7]

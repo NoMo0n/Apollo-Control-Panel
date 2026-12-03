@@ -1,4 +1,6 @@
 """LED page: triggers that decide what the panel's LED does, plus a manual override."""
+import sys
+
 import psutil
 from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen
@@ -460,6 +462,14 @@ class LedPage(QWidget):
         grid.addWidget(label("Apps", "muted"), 0, 0)
         grid.addWidget(self.notify_box, 0, 1, 1, 2)
         grid.addWidget(refresh, 0, 3)
+        self.clear_on_reset = QCheckBox("Panel reset also clears these notifications")
+        self.clear_on_reset.setToolTip(
+            "When a panel button with LED reset is pressed, also remove this trigger's notifications "
+            "from the Windows notification centre. The messages stay unread in the app itself. "
+            "Works while Apollo LED is running.")
+        grid.addWidget(self.clear_on_reset, 1, 1, 1, 3)
+        if sys.platform == "darwin":          # other apps' Dock badges can't be cleared
+            self.clear_on_reset.hide()
         grid.setColumnStretch(2, 1)
         return w
 
@@ -624,6 +634,7 @@ class LedPage(QWidget):
         self.process_box.setCurrentText(rule["process_names"])
         self.fill_notify_list()
         self.notify_box.setCurrentText(rule["notify_apps"])
+        self.clear_on_reset.setChecked(rule["clear_on_reset"])
         self.clear_spin.setValue(int(rule["clear_after"] or 0))
         self.clear_note.setText(self.reset_buttons_text())
         self.file_edit.setText(rule["file_path"])
@@ -674,6 +685,7 @@ class LedPage(QWidget):
             "url_interval": self.url_interval.value(),
             "channel": self.channel_edit.text(),
             "notify_apps": self.notify_box.currentText().strip(),
+            "clear_on_reset": self.clear_on_reset.isChecked(),
             "clear_after": self.clear_spin.value(),
         })
         if rule["mode"] == "pattern" and not rule["pattern"]:
@@ -688,6 +700,8 @@ class LedPage(QWidget):
             self.rules()[self.editing] = rule
         self.close_editor()
         self.commit()
+        if rule["enabled"]:
+            self.win.engine.preview(rule)      # show what the trigger looks like right away
 
     # ---- live status --------------------------------------------------------------
     def refresh(self, st):
@@ -699,6 +713,8 @@ class LedPage(QWidget):
             self.mode_label.setText("No panel")
         elif reset:
             self.mode_label.setText("Off (reset)")
+        elif st.get("preview"):
+            self.mode_label.setText(st["preview"]["label"])
         else:
             winner = st.get("winner")
             if mode == "pattern" and winner is not None and winner < len(rules):
@@ -706,7 +722,9 @@ class LedPage(QWidget):
             else:
                 self.mode_label.setText(LED_MODE_LABELS.get(mode, str(mode)))
         winner = st.get("winner")
-        if st.get("override", "auto") != "auto":
+        if st.get("preview"):
+            follow = f"Preview of “{st['preview']['name']}” on the panel…"
+        elif st.get("override", "auto") != "auto":
             follow = "Manual override. Set it back to Auto to let triggers drive the LED."
         elif winner is not None and winner < len(rules):
             r = rules[winner]

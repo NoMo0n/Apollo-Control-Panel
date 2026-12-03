@@ -114,3 +114,47 @@ def test_missing_file_is_inactive_not_an_error(tmp_path):
     eng = _engine(tmp_path, {"source": "file", "file_path": str(tmp_path / "missing.txt")})
     mode, *_, error = eng._evaluate()
     assert mode == "off" and error is None
+
+
+def test_preview_shows_a_trigger_then_returns_to_normal(tmp_path, monkeypatch):
+    sent = []
+    monkeypatch.setattr(core, "find_panels", lambda: [b"panel"])
+    monkeypatch.setattr(core, "button_count", lambda path: 10)
+    monkeypatch.setattr(core, "read_status", lambda path: (0, False))
+    monkeypatch.setattr(core, "send_led", lambda path, mode, **kw: sent.append((mode, kw.get("pattern"))))
+    eng = _engine(tmp_path)
+    eng.cfg["patterns"] = [{"name": "SOS", "steps": [100, 100]}]
+    eng.TICK = 0.02
+    eng.start()
+    try:
+        time.sleep(0.15)
+        eng.preview({"name": "Chrome", "mode": "pattern", "pattern": "SOS"}, seconds=0.3)
+        time.sleep(0.1)
+        assert eng.status["preview"] == {"name": "Chrome", "label": "Pattern: SOS"}
+        assert eng.status["mode"] == "pattern"
+        time.sleep(0.5)
+        assert eng.status["preview"] is None and eng.status["mode"] == "off"
+    finally:
+        eng.shutdown(turn_off=False)
+    assert sent == [("off", None), ("pattern", [100, 100]), ("off", None)]
+
+
+def test_panel_reset_clears_only_opted_in_active_notification_triggers(tmp_path):
+    eng = _engine(tmp_path,
+                  {"name": "Chrome", "source": "notify", "notify_apps": "Google Chrome", "clear_on_reset": True},
+                  {"name": "Discord", "source": "notify", "notify_apps": "Discord"},
+                  {"name": "Idle", "source": "notify", "notify_apps": "Teams", "clear_on_reset": True})
+    cleared = []
+
+    class FakeSource:
+        def clear(self, rule):
+            cleared.append(rule["name"])
+            return 1
+    eng.sources = [FakeSource(), FakeSource(), FakeSource()]
+    eng._on_panel_reset([{"active": True}, {"active": True}, {"active": False}])
+    assert cleared == ["Chrome"]          # Discord didn't opt in; Teams had nothing showing
+
+
+def test_clear_on_reset_defaults_off():
+    assert normalize_rule({})["clear_on_reset"] is False
+    assert normalize_rule({"clear_on_reset": 1})["clear_on_reset"] is True

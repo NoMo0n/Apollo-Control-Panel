@@ -1,9 +1,12 @@
 """Panel page: a live "digital twin" of the switch panel for testing the hardware.
 
-Layout matches the physical faceplate:
+Layout matches the physical faceplate. Full panel:
   top row    - three ON-OFF-ON switches   (buttons 4/5, 6/7, 8/9 = up/down)
   bottom row - three ON-OFF switches      (buttons 1, 2, 3)
   right      - MASTER ALARM push button   (button 10), lit by the panel LED
+Mini panel (stacked):
+  top        - MASTER ALARM push button   (button 2), lit by the panel LED
+  bottom     - one ON-OFF switch          (button 1)
 """
 import time
 
@@ -14,24 +17,34 @@ from PySide6.QtWidgets import QHBoxLayout, QPushButton, QSizePolicy, QToolTip, Q
 import theme
 from keynames import combo_text
 from led import KEY_HOLD, KEY_TAP, read_buttons
+from panels import FULL, MINI, get_model
 from widgets import card, label, led_lit, section
 
-TOP = [(3, 4), (5, 6), (7, 8)]   # (up bit, down bit) per 3-position switch
-BOTTOM = [0, 1, 2]                # 2-position switches, bit = ON (lever up)
-ALARM = 9
-XS = [140, 250, 360]              # switch centres (design units)
-TOP_Y, BOTTOM_Y = 148, 345
-ALARM_RECT = QRectF(481, 142, 120, 96)
-W, H = 640, 470                   # design size of the faceplate
 ALARM_LIGHT = QColor("#ff4a2e")
 
+# Faceplate geometry per panel, in design units.
+#   top:    (up bit, down bit) per ON-OFF-ON switch, drawn at TOP_Y
+#   bottom: bit per ON-OFF switch (bit = ON, lever up), drawn at BOTTOM_Y
+LAYOUTS = {
+    "full": {"size": (640, 470), "top": [(3, 4), (5, 6), (7, 8)], "bottom": [0, 1, 2],
+             "xs": [140, 250, 360], "top_y": 148, "bottom_y": 345, "alarm": FULL.alarm,
+             "alarm_rect": QRectF(481, 142, 120, 96)},
+    # mini: Master Alarm on top, the ON-OFF switch stacked below it
+    "mini": {"size": (300, 480), "top": [], "bottom": [0],
+             "xs": [150], "top_y": 0, "bottom_y": 350, "alarm": MINI.alarm,
+             "alarm_rect": QRectF(90, 74, 120, 96)},
+}
 
-def switch_name(bit):
-    for n, (up, down) in enumerate(TOP, 1):
+
+def switch_name(bit, model="full"):
+    lay = LAYOUTS[get_model(model).key]
+    for n, (up, down) in enumerate(lay["top"], 1):
         if bit in (up, down):
             return f"Top {n}", "up" if bit == up else "down"
-    if bit in BOTTOM:
-        return f"Bottom {BOTTOM.index(bit) + 1}", "on"
+    if bit in lay["bottom"]:
+        if len(lay["bottom"]) == 1:
+            return "Switch", "on"
+        return f"Bottom {lay['bottom'].index(bit) + 1}", "on"
     return "Master Alarm", "pressed"
 
 
@@ -44,6 +57,7 @@ class PanelTwin(QWidget):
         self.connected = False
         self.led_mode = "off"
         self.describe = lambda bit: ""
+        self.set_model("full")
         sp = QSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         sp.setHeightForWidth(True)
         self.setSizePolicy(sp)
@@ -53,14 +67,21 @@ class PanelTwin(QWidget):
         self._timer.start()
         self._lit = False
 
+    def set_model(self, model):
+        self.model = get_model(model).key
+        self.lay = LAYOUTS[self.model]
+        self.W, self.H = self.lay["size"]
+        self.updateGeometry()
+        self.update()
+
     def hasHeightForWidth(self):
         return True
 
     def heightForWidth(self, w):
-        return int(min(w, 760) * H / W)
+        return int(min(w, 760 if self.model == "full" else 340) * self.H / self.W)
 
     def sizeHint(self):
-        return QSize(W, H)
+        return QSize(self.W, self.H)
 
     def set_state(self, bits, connected, led_mode, pattern=None):
         self.pattern = pattern
@@ -80,32 +101,33 @@ class PanelTwin(QWidget):
 
     # ---- geometry ------------------------------------------------------------
     def _transform(self):
-        s = min(self.width() / W, self.height() / H)
-        return s, (self.width() - W * s) / 2, (self.height() - H * s) / 2
+        s = min(self.width() / self.W, self.height() / self.H)
+        return s, (self.width() - self.W * s) / 2, (self.height() - self.H * s) / 2
 
     def _to_design(self, pos):
         s, ox, oy = self._transform()
         return QPointF((pos.x() - ox) / s, (pos.y() - oy) / s)
 
     def _hit(self, pt):
-        for n, (up, down) in enumerate(TOP):
-            if QRectF(XS[n] - 50, TOP_Y - 70, 100, 140).contains(pt):
+        lay = self.lay
+        for n, (up, down) in enumerate(lay["top"]):
+            if QRectF(lay["xs"][n] - 50, lay["top_y"] - 70, 100, 140).contains(pt):
                 return [up, down]
-        for n, bit in enumerate(BOTTOM):
-            if QRectF(XS[n] - 50, BOTTOM_Y - 70, 100, 140).contains(pt):
+        for n, bit in enumerate(lay["bottom"]):
+            if QRectF(lay["xs"][n] - 50, lay["bottom_y"] - 70, 100, 140).contains(pt):
                 return [bit]
-        if ALARM_RECT.contains(pt):
-            return [ALARM]
+        if lay["alarm_rect"].contains(pt):
+            return [lay["alarm"]]
         return None
 
     def event(self, e):
         if e.type() == QEvent.ToolTip:
             bits = self._hit(self._to_design(e.position() if hasattr(e, "position") else e.pos()))
             if bits:
-                name = switch_name(bits[0])[0]
+                name = switch_name(bits[0], self.model)[0]
                 lines = [f"<b>{name}</b>"]
                 for b in bits:
-                    pos = switch_name(b)[1]
+                    pos = switch_name(b, self.model)[1]
                     lines.append(f"{pos}: button {b + 1} · {self.describe(b)}")
                 QToolTip.showText(e.globalPos(), "<br>".join(lines), self)
             else:
@@ -120,13 +142,18 @@ class PanelTwin(QWidget):
         s, ox, oy = self._transform()
         p.translate(ox, oy)
         p.scale(s, s)
-        self._plate(p)
-        self._labels(p)
-        for n, (up, down) in enumerate(TOP):
+        lay, W, H = self.lay, self.W, self.H
+        if self.model == "mini":
+            self._plate_mini(p)
+            self._labels_mini(p)
+        else:
+            self._plate(p)
+            self._labels(p)
+        for n, (up, down) in enumerate(lay["top"]):
             state = "up" if self.on(up) else "down" if self.on(down) else "center"
-            self._switch(p, XS[n], TOP_Y, state)
-        for n, bit in enumerate(BOTTOM):
-            self._switch(p, XS[n], BOTTOM_Y, "up" if self.on(bit) else "down")
+            self._switch(p, lay["xs"][n], lay["top_y"], state)
+        for n, bit in enumerate(lay["bottom"]):
+            self._switch(p, lay["xs"][n], lay["bottom_y"], "up" if self.on(bit) else "down", two_pos=True)
         self._alarm(p)
         if not self.connected:
             p.setPen(Qt.NoPen)
@@ -142,7 +169,8 @@ class PanelTwin(QWidget):
             p.drawText(QRectF(0, 0, W, H), Qt.AlignCenter, "Panel not connected")
         p.end()
 
-    def _plate(self, p):
+    def _base_plate(self, p):
+        W, H = self.W, self.H
         plate = QRectF(8, 8, W - 16, H - 16)
         g = QLinearGradient(0, 8, 0, H - 8)
         g.setColorAt(0, QColor("#d9dbd8"))
@@ -150,20 +178,37 @@ class PanelTwin(QWidget):
         p.setPen(QPen(QColor("#8f938f"), 2))
         p.setBrush(g)
         p.drawRoundedRect(plate, 26, 26)
-        # raised block on the right with a chamfered corner
-        block = QPolygonF([QPointF(520, 62), QPointF(608, 62), QPointF(608, 412),
-                           QPointF(458, 412), QPointF(458, 124)])
-        g2 = QLinearGradient(458, 0, 608, 0)
+
+    def _block(self, p, left, right, top, bottom, chamfer):
+        """Raised block on the right with a chamfered top-left corner (Master Alarm sits on it)."""
+        block = QPolygonF([QPointF(left + chamfer, top), QPointF(right, top), QPointF(right, bottom),
+                           QPointF(left, bottom), QPointF(left, top + chamfer)])
+        g2 = QLinearGradient(left, 0, right, 0)
         g2.setColorAt(0, QColor("#cfd1ce"))
         g2.setColorAt(1, QColor("#c3c6c3"))
         p.setPen(QPen(QColor("#9da19d"), 1.5))
         p.setBrush(g2)
         p.drawPolygon(block)
         p.setPen(QPen(QColor(255, 255, 255, 140), 1.5))
-        p.drawLine(QPointF(459, 125), QPointF(521, 63))
+        p.drawLine(QPointF(left + 1, top + chamfer + 1), QPointF(left + chamfer + 1, top + 1))
+
+    def _plate(self, p):
+        self._base_plate(p)
+        self._block(p, 458, 608, 62, 412, 62)
         for x, y in [(36, 36), (604, 36), (36, 434), (604, 434), (72, 247), (428, 247),
                      (541, 98), (541, 290), (566, 372)]:
             self._screw(p, x, y)
+
+    def _plate_mini(self, p):
+        self._base_plate(p)
+        self._block(p, 58, 242, 38, 212, 34)
+        for x, y in [(32, 32), (268, 32), (32, 448), (268, 448), (150, 192)]:
+            self._screw(p, x, y)
+
+    def _labels_mini(self, p):
+        x = self.lay["xs"][0]
+        self._text(p, x, 262, "ON")
+        self._text(p, x, 438, "OFF")
 
     def _screw(self, p, x, y, r=11):
         g = QRadialGradient(QPointF(x - r * .35, y - r * .35), r * 1.4)
@@ -192,7 +237,7 @@ class PanelTwin(QWidget):
         p.drawLine(QPointF(250 + half + 6, y), QPointF(250 + half + 26, y))
 
     def _labels(self, p):
-        for n, x in enumerate(XS, 1):
+        for n, x in enumerate(self.lay["xs"], 1):
             self._text(p, x, 34, str(n))
             self._text(p, x, 432, str(n))
         self._dashed_title(p, 56, "NORMAL", 38)
@@ -200,8 +245,8 @@ class PanelTwin(QWidget):
         self._text(p, 250, 259, "FUEL CELL HEATERS")
         self._dashed_title(p, 450, "OFF", 20)
 
-    def _switch(self, p, cx, cy, state):
-        engaged = state != "center" and not (state == "down" and cy == BOTTOM_Y)
+    def _switch(self, p, cx, cy, state, two_pos=False):
+        engaged = state != "center" and not (state == "down" and two_pos)
         accent = QColor(theme.colors()["accent"])
         # guard loops
         for dx in (-45, 45):
@@ -264,9 +309,9 @@ class PanelTwin(QWidget):
             p.drawLine(QPointF(r.left() + 6, y), QPointF(r.right() - 6, y))
 
     def _alarm(self, p):
-        pressed = self.on(ALARM)
+        pressed = self.on(self.lay["alarm"])
         lit = self._lit
-        bez = ALARM_RECT
+        bez = self.lay["alarm_rect"]
         if pressed:
             accent = QColor(theme.colors()["accent"])
             p.setPen(QPen(accent, 4))
@@ -325,13 +370,15 @@ class PanelPage(QWidget):
         root.setContentsMargins(32, 26, 32, 22)
         root.setSpacing(14)
         root.addWidget(label("Panel", "h1"))
-        root.addWidget(label("A live twin of the hardware. Flip a switch or press Master Alarm to test it: "
+        root.addWidget(label("A live twin of the hardware (full or mini panel, whichever is plugged in). "
+                             "Flip a switch or press Master Alarm to test it: "
                              "engaged controls glow, and Master Alarm lights up with the panel LED. "
                              "Hover a control to see what it's bound to.", "subtitle", wrap=True))
 
         c, lay = card(margins=(14, 14, 14, 14))
         self.twin = PanelTwin()
         self.twin.describe = self.describe
+        self.twin.set_model(win.engine.status.get("model", "full"))
         lay.addWidget(self.twin)
         root.addWidget(c)
 
@@ -390,16 +437,16 @@ class PanelPage(QWidget):
             return
         if self.last_bits is not None and bits != self.last_bits:
             changed = bits ^ self.last_bits
-            for bit in range(10):
+            for bit in range(get_model(self.twin.model).buttons):
                 if changed & (1 << bit):
                     self.log_change(bit, bool(bits & (1 << bit)), bits)
         self.last_bits = bits
 
     def log_change(self, bit, now_on, bits):
-        name, pos = switch_name(bit)
+        name, pos = switch_name(bit, self.twin.model)
         if not now_on:
             # a 3-position switch moving to its other side is logged by that side
-            for up, down in TOP:
+            for up, down in self.twin.lay["top"]:
                 other = down if bit == up else up if bit == down else None
                 if other is not None and bits & (1 << other):
                     return
@@ -411,6 +458,12 @@ class PanelPage(QWidget):
         self.log.insert(0, line)
         del self.log[8:]
         self.render_log()
+
+    def set_model(self, model):
+        if get_model(model).key != self.twin.model:
+            self.twin.set_model(model)
+            self.last_bits = None
+            self.clear_log()
 
     def render_log(self):
         self.log_label.setText("\n".join(self.log) if self.log else "Flip a switch to see it here.")

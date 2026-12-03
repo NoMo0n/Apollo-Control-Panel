@@ -2,13 +2,14 @@
 import os
 import sys
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 import autostart
 import logo
 from core import config_path
+from panels import PANEL_CHOICES, get_model
 from widgets import Segmented, card, label, section
 
 
@@ -31,6 +32,23 @@ class SettingsPage(QWidget):
         self.theme_seg.changed.connect(win.set_theme)
         lay.addWidget(self.theme_seg)
         root.addWidget(c)
+
+        # which panel
+        c, lay = card(spacing=10)
+        lay.addWidget(section("Panel type"))
+        lay.addWidget(label("Auto-detect uses whichever panel is plugged in: the full panel or the mini "
+                            "(Master Alarm and one switch). Choose one to make the app use only that panel, "
+                            "e.g. when both are plugged in.", "muted", wrap=True))
+        self.panel_seg = Segmented(PANEL_CHOICES)
+        self.panel_seg.set_value(win.cfg.get("panel_model", "auto"))
+        self.panel_seg.changed.connect(self.set_panel_model)
+        lay.addWidget(self.panel_seg)
+        self.panel_info = label("", "muted", wrap=True)
+        lay.addWidget(self.panel_info)
+        root.addWidget(c)
+        self._panel_timer = QTimer(self, interval=500, timeout=self.update_panel_info)
+        self._panel_timer.start()
+        self.update_panel_info()
 
         # background
         mac = sys.platform == "darwin"
@@ -76,6 +94,23 @@ class SettingsPage(QWidget):
         lay.addLayout(row)
         root.addWidget(c)
         root.addStretch(1)
+
+    def set_panel_model(self, value):
+        self.win.cfg["panel_model"] = value
+        self.win.apply_config()
+        self.update_panel_info()
+
+    def update_panel_info(self):
+        st = self.win.engine.status
+        model = get_model(st.get("model"))
+        if st.get("connected"):
+            text = f"Connected: {model.title.lower()} ({model.buttons} controls)."
+        elif st.get("error") and "Panel type" in st["error"]:
+            text = st["error"].split("; ")[-1]
+        else:
+            text = f"No panel plugged in. Showing the {model.title.lower()} layout."
+        if text != self.panel_info.text():
+            self.panel_info.setText(text)
 
     def toggle_login(self, enabled):
         try:

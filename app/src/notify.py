@@ -134,6 +134,7 @@ class NotificationWatcher:
         self.seen_apps = set()  # app names seen this session (for the app picker)
         self.error = None
         self.registered = []    # Windows: every app registered for notifications
+        self._to_clear = set()  # Windows: notification ids to remove from the notification centre
         self._thread = None
 
     def start(self):
@@ -173,6 +174,7 @@ class NotificationWatcher:
                 if not allowed:
                     self._set_error(ACCESS_HELP)
                 else:
+                    self._remove_requested(listener)
                     notes = loop.run_until_complete(listener.get_notifications_async(NotificationKinds.TOAST))
                     self._update_windows(notes)
                     self._set_error(None)
@@ -181,6 +183,23 @@ class NotificationWatcher:
                 listener, allowed = None, False      # start fresh next time
                 time.sleep(4)
             time.sleep(self.INTERVAL)
+
+    def _remove_requested(self, listener):
+        with self.lock:
+            ids, self._to_clear = self._to_clear, set()
+        for nid in ids:
+            try:
+                listener.remove_notification(nid)
+            except Exception as err:          # already dismissed, or no longer allowed
+                log(f"notifications: couldn't remove one: {err}")
+
+    def clear(self, ids):
+        """Remove these notifications from the notification centre (Windows only; done on
+        the watcher's thread within a second). macOS badges can't be cleared by other apps."""
+        if IS_MAC or not ids:
+            return
+        with self.lock:
+            self._to_clear.update(ids)
 
     def _update_windows(self, notes):
         fresh = {}
@@ -269,6 +288,12 @@ class NotificationSource:
         self.events = 0
         self._primed = False
         WATCHER.start()
+
+    def clear(self, rule):
+        """Remove the rule's matching notifications. Returns how many were asked to go."""
+        ids = [nid for nid, _ in WATCHER.matching(rule.get("notify_apps", ""))]
+        WATCHER.clear(ids)
+        return len(ids)
 
     def poll(self, rule):
         WATCHER.start()                  # revives the watcher if it ever stopped

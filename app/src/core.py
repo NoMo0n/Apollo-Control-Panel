@@ -30,8 +30,10 @@ from urllib.parse import parse_qs, unquote, urlparse
 import psutil
 
 from applog import log
-from led import DEFAULT_BLINK_MS, clean_pattern, find_panel, read_status, send_led, set_led_path
+from led import (DEFAULT_BLINK_MS, PanelConfigError, button_count, clean_pattern, find_panel, find_panels,
+                 read_status, send_led, set_led_path)
 from notify import AVAILABLE as NOTIFY_AVAILABLE, NotificationSource
+from panels import MODELS, get_model, model_for_buttons
 
 APP_NAME = "Apollo LED"
 
@@ -66,6 +68,7 @@ DEFAULT_RULE = {
     "notify_apps": "",          # comma-separated app names, e.g. "Discord, Teams"
     "pattern": "",              # pattern name, for mode "pattern"
     "clear_after": 0,           # seconds after the trigger's last event it goes dark (0 = never)
+    "clear_on_reset": False,    # notifications: a panel LED reset also removes them (Windows)
 }
 
 DEFAULT_CONFIG = {
@@ -76,6 +79,10 @@ DEFAULT_CONFIG = {
     "http_port": 8765,
     "button_names": {},
     "launch": {},               # button index -> program / file / link opened when it turns ON
+    "button_names_mini": {},    # the same two, for the mini panel (see panels.py)
+    "launch_mini": {},
+    "panel_model": "auto",      # which panel to use: auto | full | mini
+    "last_model": "full",       # the last panel seen (shown while none is plugged in)
     "theme": "system",          # system | dark | light
     "tray_hint_shown": False,
 }
@@ -117,6 +124,7 @@ def normalize_rule(rule):
     if r["mode"] not in TRIGGER_MODES:
         r["mode"] = "on"
     r["channel"] = clean_channel(r["channel"])
+    r["clear_on_reset"] = bool(r["clear_on_reset"])
     return r
 
 
@@ -149,10 +157,16 @@ def load_config():
     cfg.update({k: v for k, v in saved.items() if k in DEFAULT_CONFIG})
     if "rules" not in saved and "source" in saved:
         _migrate(saved, cfg)
-    names = cfg.get("button_names")
-    cfg["button_names"] = dict(names) if isinstance(names, dict) else {}
-    launch = cfg.get("launch")
-    cfg["launch"] = {str(k): str(v) for k, v in launch.items() if str(v).strip()} if isinstance(launch, dict) else {}
+    for key in ("button_names", "button_names_mini"):
+        names = cfg.get(key)
+        cfg[key] = dict(names) if isinstance(names, dict) else {}
+    for key in ("launch", "launch_mini"):
+        launch = cfg.get(key)
+        cfg[key] = {str(k): str(v) for k, v in launch.items() if str(v).strip()} if isinstance(launch, dict) else {}
+    if cfg.get("panel_model") not in ("auto", *MODELS):
+        cfg["panel_model"] = "auto"
+    if cfg.get("last_model") not in MODELS:
+        cfg["last_model"] = "full"
     rules = cfg.get("rules")
     cfg["rules"] = [normalize_rule(r) for r in rules] if isinstance(rules, list) else []
     if cfg.get("override") not in OVERRIDES:
@@ -475,7 +489,13 @@ class Engine(threading.Thread):
         self._last_path = None
         self._config_gen = 0
         self.path = None   # current HID path of the panel (None = not plugged in)
+        self._counts = {}  # HID path -> button count its firmware reports
+        self._preview = None   # (mode, pattern, rule name, mode text, ends at, id) while previewing
+        self._preview_id = 0
         self._set_config(cfg)
+        pref = cfg.get("panel_model", "auto")
+        self.model = get_model(pref if pref != "auto" else cfg.get("last_model", "full"))
+        self.status["model"] = self.model.key
 
     def _set_config(self, cfg):
         rules = [normalize_rule(r) for r in cfg.get("rules", [])]
@@ -499,6 +519,59 @@ class Engine(threading.Thread):
 
     def stop(self):
         self._stop_event.set()
+
+    PREVIEW_SECONDS = 4.0
+
+    def preview(self, rule, seconds=None):
+        """Briefly show a trigger's LED mode on the panel (e.g. right after it's saved),
+        then go back to whatever the triggers say."""
+        rule = normalize_rule(rule)
+        mode, pattern = rule["mode"], None
+        if mode == "pattern":
+            pattern = find_pattern(self.cfg, rule["pattern"])
+            if not pattern:
+                mode = "on"
+        self._preview_id += 1
+        name = rule["name"] or SOURCE_LABELS[rule["source"]]
+        self._preview = (mode, pattern, name, mode_label(rule) if pattern else LED_MODE_LABELS[mode],
+                         time.monotonic() + (seconds or self.PREVIEW_SECONDS), self._preview_id)
+
+    def _on_panel_reset(self, rules_st):
+        """A panel button just reset the LED: clear the notifications of every active
+        notification trigger that asks for it, so the button acknowledges them too."""
+        with self._lock:
+            rules, sources = self.cfg["rules"], self.sources
+        for rule, src, st in zip(rules, sources, rules_st):
+            if rule["enabled"] and rule["source"] == "notify" and rule["clear_on_reset"] and st["active"]:
+                count = src.clear(rule)
+                log(f"panel reset: clearing {count} notification(s) for "
+                    f"'{rule['name'] or rule['notify_apps']}'")
+
+    def pick_panel(self):
+        """(path, model, note) of the panel to drive, following Settings › Panel type.
+
+        Each newly plugged-in panel is asked once for its button count (10 = full, 2 = mini).
+        `note` explains why a plugged-in panel isn't used."""
+        paths = find_panels()
+        self._counts = {p: c for p, c in self._counts.items() if p in paths}
+        found = []
+        for p in paths:
+            if p not in self._counts:
+                try:
+                    self._counts[p] = button_count(p)
+                except PanelConfigError:
+                    self._counts[p] = None          # very old firmware: a full panel
+                except Exception:
+                    continue                        # busy right now; ask again next time
+            found.append((p, model_for_buttons(self._counts[p])))
+        want = self.cfg.get("panel_model", "auto")
+        for p, m in found:
+            if want == "auto" or m.key == want:
+                return p, m, None
+        if found:
+            return None, None, (f"A {found[0][1].title.lower()} is plugged in, but Settings › Panel type "
+                                f"is set to {get_model(want).title}.")
+        return None, None, None
 
     def _evaluate(self):
         """Return (mode, pattern steps, total events, per-rule status, winner, override, error)."""
@@ -547,20 +620,34 @@ class Engine(threading.Thread):
         while not self._stop_event.is_set():
             mode, pattern, events, rules_st, winner, override, error = self._evaluate()
             rules = self.cfg["rules"]
-            who = (rules[winner]["name"] or rules[winner]["source"]) if winner is not None and winner < len(rules) else None
+            who = ((rules[winner]["name"] or SOURCE_LABELS[rules[winner]["source"]])
+                   if winner is not None and winner < len(rules) else None)
+            preview = self._preview
+            if preview and time.monotonic() >= preview[4]:
+                preview = self._preview = None
+            if preview:
+                mode, pattern = preview[0], preview[1]
+                who = f"{preview[2]} (preview)"
             summary = (mode, who, error)
             if summary != last_logged:
                 last_logged = summary
                 log(f"LED {mode}" + (f" from trigger '{who}'" if who else "") + (f"  [error: {error}]" if error else ""))
             blink = clean_blink(self.cfg.get("blink_ms"))
             try:
-                path = find_panel()
+                path, model, note = self.pick_panel()
             except Exception:
-                path = None
+                path, model, note = None, None, None
+            if model is not None:
+                self.model = model
+            elif self.cfg.get("panel_model", "auto") != "auto":
+                self.model = get_model(self.cfg["panel_model"])
+            if note:
+                error = f"{error}; {note}" if error else note
 
             # Send when the mode changes OR a new event happens (same mode
             # included): any LED update also clears a button's "LED reset".
-            state = (mode, tuple(pattern or ()), tuple(blink.values()), events, self._config_gen)
+            state = (mode, tuple(pattern or ()), tuple(blink.values()), events, self._config_gen,
+                     preview[5] if preview else None)
             if path is None:
                 self._last_sent = self._last_path = None
                 self._reset = False
@@ -577,14 +664,19 @@ class Engine(threading.Thread):
                 # while it should be lit; each check briefly opens the device.
                 self._reset_checked = time.monotonic()
                 try:
-                    self._reset = read_status(path)[1]
+                    reset = read_status(path)[1]
+                    if reset and not self._reset:
+                        self._on_panel_reset(rules_st)
+                    self._reset = reset
                 except Exception:
                     pass
 
             self.path = path
             self.status = {"connected": path is not None, "mode": mode, "pattern": pattern,
                            "reset": self._reset and mode != "off", "error": error,
-                           "override": override, "winner": winner, "rules": rules_st}
+                           "override": override, "winner": winner, "rules": rules_st,
+                           "model": self.model.key,
+                           "preview": {"name": preview[2], "label": preview[3]} if preview else None}
             self._stop_event.wait(self.TICK)
 
     def shutdown(self, turn_off=True):
@@ -594,7 +686,7 @@ class Engine(threading.Thread):
         self.http.stop()
         if turn_off:
             try:
-                path = find_panel()
+                path = self.path or find_panel()
                 if path:
                     set_led_path(path, "off")
             except Exception:

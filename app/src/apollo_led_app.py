@@ -23,13 +23,14 @@ import logo
 import theme
 from core import APP_NAME, Engine, load_config, save_config
 from launcher import Launcher
+from panels import get_model
 from keys_page import KeysPage
 from led_page import LedPage
 from panel_page import PanelPage
 from settings_page import SettingsPage
 from widgets import Pill, label
 
-APP_VERSION = "2.0"
+APP_VERSION = "2.1"
 INSTANCE_NAME = f"apollo-led-{getpass.getuser()}"
 
 
@@ -77,6 +78,7 @@ class MainWindow(QMainWindow):
 
         self.build_tray()
         self._tray_state = None
+        self._model = None                   # the first refresh lays the pages out for the panel
         self.timer = QTimer(self, interval=250, timeout=self.refresh)
         self.timer.start()
         self.refresh()
@@ -147,6 +149,14 @@ class MainWindow(QMainWindow):
     # ---- behaviour --------------------------------------------------------------
     def refresh(self):
         st = self.engine.status
+        model = st.get("model", "full")
+        if model != self._model:              # a different kind of panel: re-lay-out the pages
+            self._model = model
+            self.keys_page.set_model(get_model(model))
+            self.panel_page.set_model(model)
+            if self.cfg.get("last_model") != model:
+                self.cfg["last_model"] = model
+                self.save_config()
         self.led_page.refresh(st)
         self.side_pill.set_state(st["connected"], "Connected" if st["connected"] else "No panel")
         reset = st.get("reset", False)

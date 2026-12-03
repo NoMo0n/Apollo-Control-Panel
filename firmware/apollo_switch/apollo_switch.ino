@@ -2,6 +2,8 @@
 //  Apollo Switch Panel - Adafruit ItsyBitsy 32u4 USB game controller + keyboard
 // =============================================================================
 //
+//  Builds for the full panel or the mini panel: set APOLLO_MINI below.
+//
 //  Shows up on Windows and macOS (no drivers) as:
 //    * a USB joystick   - button 1 = first entry in INPUT_PINS, ...
 //    * a USB keyboard   - each button can press keys (configured from the
@@ -33,9 +35,24 @@
 //  CONFIGURATION - change these to match your wiring
 // ----------------------------------------------------------------------------
 
+// Which panel is this firmware for?
+//   0 = full panel: 3 ON-OFF switches, 3 ON-OFF-ON switches, Master Alarm
+//   1 = mini panel: 1 ON-OFF switch and Master Alarm
+// The Apollo LED app tells them apart by their button count (10 or 2).
+#ifndef APOLLO_MINI
+#define APOLLO_MINI 0
+#endif
+
 // One entry per joystick button, in button order.
 // An ON-OFF-ON (3-position) switch uses two pins: one per ON position.
 // When it sits in the centre (off) position, neither of its buttons is pressed.
+#if APOLLO_MINI
+#define NUM_BUTTONS 2
+const uint8_t INPUT_PINS[NUM_BUTTONS] = {
+  7,        // Button 1 : ON-OFF switch
+  11,       // Button 2 : Master Alarm push button
+};
+#else
 #define NUM_BUTTONS 10
 const uint8_t INPUT_PINS[NUM_BUTTONS] = {
   7,        // Button 1  : 2-position switch #1
@@ -46,6 +63,7 @@ const uint8_t INPUT_PINS[NUM_BUTTONS] = {
   A4, A5,   // Buttons 8-9  : 3-position switch #3 (up, down)
   11,       // Button 10 : push button
 };
+#endif
 
 const uint8_t LED_PIN = 12;          // external LED (13 = on-board red LED)
 const bool    LED_ACTIVE_HIGH = true;
