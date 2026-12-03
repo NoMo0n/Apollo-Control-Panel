@@ -26,13 +26,16 @@ DEFAULT_BLINK_MS = {"blink": 500, "fast": 125}   # half-period: ms on (= ms off)
 MAX_PATTERN = 32                                  # steps: ms on, ms off, ms on, ...
 
 
+def find_panels():
+    """HID paths of every panel plugged in (full or mini)."""
+    return [dev["path"] for dev in hid.enumerate(ADAFRUIT_VID)
+            if dev.get("usage_page") == USAGE_PAGE_GENERIC_DESKTOP and dev.get("usage") == USAGE_JOYSTICK]
+
+
 def find_panel():
-    """Return the HID path of the panel, or None if it isn't plugged in."""
-    for dev in hid.enumerate(ADAFRUIT_VID):
-        if (dev.get("usage_page") == USAGE_PAGE_GENERIC_DESKTOP
-                and dev.get("usage") == USAGE_JOYSTICK):
-            return dev["path"]
-    return None
+    """Return the HID path of the first panel, or None if none is plugged in."""
+    panels = find_panels()
+    return panels[0] if panels else None
 
 
 def mode_value(mode):
@@ -137,6 +140,12 @@ def _send_feature(dev, data):
     data = (list(data) + [0] * FEATURE_LEN)[:FEATURE_LEN]
     if dev.send_feature_report([0x00] + data) < 0:
         raise OSError("could not send configuration to panel")
+
+
+def button_count(path):
+    """How many buttons the panel's firmware has: 10 = full panel, 2 = mini panel."""
+    with open_panel(path) as dev:
+        return _get_feature(dev)[7]
 
 
 def read_key_map(path):

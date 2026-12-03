@@ -1,6 +1,6 @@
 """Open a program, file or web page when a panel switch turns ON.
 
-Bindings live in the app config ("launch": {"<button index>": "<target>"}), so they
+Bindings live in the app config ("launch" / "launch_mini": {"<button index>": "<target>"}), so they
 only work while Apollo LED is running (in the window or the tray). A target can be:
   - a program, shortcut or document:  C:\\Games\\DCS\\bin\\DCS.exe,  notes.txt
   - a web page or app link:           https://discord.com/app,  steam://rungameid/223750
@@ -16,6 +16,7 @@ import time
 
 from applog import log
 from led import read_buttons
+from panels import section as panel_section
 
 IS_MAC = sys.platform == "darwin"
 
@@ -74,7 +75,8 @@ class Launcher(threading.Thread):
 
     def run(self):
         while not self._stop_event.is_set():
-            targets = {k: v for k, v in (self.win.cfg.get("launch") or {}).items() if str(v).strip()}
+            launches = panel_section(self.win.cfg, "launch", self.win.engine.model)
+            targets = {k: v for k, v in launches.items() if str(v).strip()}
             path = self.win.engine.path
             if not targets or not path:
                 self._last_bits = None            # re-prime: don't fire for switches already ON

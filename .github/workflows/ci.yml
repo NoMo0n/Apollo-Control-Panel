@@ -47,13 +47,16 @@ jobs:
           arduino-cli config add board_manager.additional_urls https://adafruit.github.io/arduino-board-index/package_adafruit_index.json
           arduino-cli core update-index
           arduino-cli core install arduino:avr adafruit:avr
-      - name: Compile for ItsyBitsy 32u4 (5V and 3V)
+      - name: Compile for ItsyBitsy 32u4 (5V and 3V), full panel and mini panel
         run: |
-          arduino-cli compile --fqbn adafruit:avr:itsybitsy32u4_5V --output-dir out/5V firmware/apollo_switch
-          arduino-cli compile --fqbn adafruit:avr:itsybitsy32u4_3V --output-dir out/3V firmware/apollo_switch
           mkdir firmware-hex
-          cp out/5V/apollo_switch.ino.hex firmware-hex/apollo_switch-itsybitsy32u4-5V.hex
-          cp out/3V/apollo_switch.ino.hex firmware-hex/apollo_switch-itsybitsy32u4-3V.hex
+          for v in 5V 3V; do
+            arduino-cli compile --fqbn adafruit:avr:itsybitsy32u4_$v --output-dir out/full-$v firmware/apollo_switch
+            arduino-cli compile --fqbn adafruit:avr:itsybitsy32u4_$v --output-dir out/mini-$v \
+              --build-property "compiler.cpp.extra_flags=-DAPOLLO_MINI=1" firmware/apollo_switch
+            cp out/full-$v/apollo_switch.ino.hex firmware-hex/apollo_switch-itsybitsy32u4-$v.hex
+            cp out/mini-$v/apollo_switch.ino.hex firmware-hex/apollo_mini-itsybitsy32u4-$v.hex
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: firmware

@@ -34,13 +34,7 @@ MODIFIERS = [(MOD_CTRL, "Ctrl"), (MOD_SHIFT, "Shift"),
 
 MODE_LABELS = {KEY_NONE: "Nothing", KEY_TAP: "Tap on change", KEY_HOLD: "Hold while ON"}
 
-DEFAULT_PIN_HINTS = ["pin 7", "pin 9", "pin 10", "pin A0", "pin A1",
-                     "pin A2", "pin A3", "pin A4", "pin A5", "pin 11"]
-
-# Names matching the faceplate (see panel_page.py): top row = 3-position
-# switches (two buttons each), bottom row = 2-position switches.
-DEFAULT_NAMES = ["Bottom 1", "Bottom 2", "Bottom 3", "Top 1 up", "Top 1 down",
-                 "Top 2 up", "Top 2 down", "Top 3 up", "Top 3 down", "Master Alarm"]
+# Default button names and pins per panel live in panels.py.
 
 
 def combo_text(mods, key):

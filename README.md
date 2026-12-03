@@ -53,6 +53,18 @@ For an ON-OFF-ON switch, wire its **middle (common) terminal to GND** and its tw
 
 To use different pins, change `INPUT_PINS` and `LED_PIN` at the top of [`firmware/apollo_switch/apollo_switch.ino`](firmware/apollo_switch/apollo_switch.ino).
 
+### Optional: the mini panel
+
+The mini panel is a smaller build with just the **Master Alarm** button and **one ON-OFF switch**. It uses the same ItsyBitsy and the same pins as the matching controls on the full panel:
+
+| Control | Button # | ItsyBitsy pin |
+|---|---|---|
+| ON-OFF switch | 1 | 7 |
+| Master Alarm button | 2 | 11 |
+| Master Alarm LED | — | 12 → LED +, LED − → GND |
+
+It needs the mini version of the firmware (see below). The full panel's firmware is unchanged and stays the default.
+
 ## Install the firmware
 
 1. Install the [Arduino IDE](https://www.arduino.cc/en/software).
@@ -60,12 +72,13 @@ To use different pins, change `INPUT_PINS` and `LED_PIN` at the top of [`firmwar
    `https://adafruit.github.io/arduino-board-index/package_adafruit_index.json`
 3. Open **Tools › Board › Boards Manager**, then install **Adafruit AVR Boards**.
 4. Open `firmware/apollo_switch/apollo_switch.ino`.
+   **Mini panel only:** near the top, change `#define APOLLO_MINI 0` to `#define APOLLO_MINI 1`. Leave it at `0` for the full panel.
 5. Under **Tools › Board**, choose **Adafruit ItsyBitsy 32u4 5V 16MHz** (or **3V 8MHz**). Then pick the board's port.
 6. Click **Upload**. If no port shows up, double-tap the board's reset button and upload while its red LED pulses.
 
 When the panel is plugged in, the Master Alarm light stays on for 5 seconds to show it has power. To check the switches without the app, open `joy.cpl` (Windows: press Win+R) or a browser gamepad tester such as [gamepad-tester.com](https://gamepad-tester.com).
 
-Each [release](https://github.com/NoMo0n/Apollo-Control-Panel/releases) also includes compiled `.hex` files for both board versions.
+Each [release](https://github.com/NoMo0n/Apollo-Control-Panel/releases) also includes compiled `.hex` files for both board versions: `apollo_switch-…` for the full panel and `apollo_mini-…` for the mini panel.
 
 ## Install the app
 
@@ -86,7 +99,7 @@ The app has four pages, chosen from the sidebar: **LED**, **Keys**, **Panel** an
 
 The LED is driven by **triggers**. Each trigger watches one thing and, while it's active, sets the LED to **On**, **Slow blink**, **Fast blink**, or one of your recorded **Patterns**. When several triggers are active, the most urgent one wins: Fast blink, then Pattern, then Slow blink, then On. The large light at the top mirrors the real LED and shows which trigger is in charge.
 
-Click **Add trigger** to create one. Use **Edit**, the **Enabled** box, or **✕** to change, pause or delete it.
+Click **Add trigger** to create one. Use **Edit**, the **Enabled** box, or **✕** to change, pause or delete it. When you click **Save trigger**, the panel previews it for 4 seconds, so you can see what it looks like.
 
 ![Editing a trigger](docs/images/trigger-editor.png)
 
@@ -103,6 +116,8 @@ Click **Add trigger** to create one. Use **Edit**, the **Enabled** box, or **✕
 - this many seconds pass after its last event.
 
 A new event, such as a new notification, starts the timer again. Leave it at **never** to stay lit for as long as the trigger is active.
+
+**Panel reset also clears these notifications** (Notification triggers, Windows): pressing a button with **LED reset** also removes that trigger's notifications from the Windows notification centre, so one press acknowledges the alarm in both places. The messages stay unread in the app itself (Discord, Gmail…). This needs Apollo LED running.
 
 **Manual override:** **Off**, **On**, **Slow blink** or **Fast blink** beat every trigger. Set it back to **Auto (triggers)** to let the triggers drive the light again.
 
@@ -142,6 +157,14 @@ It opens every time the switch turns ON or the button is pressed. **Test** opens
 ### Panel page: test your wiring
 
 The [Panel page](#apollo-control-panel) is a live digital twin of the faceplate. Flip a switch on the real panel and it moves on screen. Master Alarm lights up along with the real LED. Hover over a control to see its button number and what it's bound to. The **Activity** log lists every change, which makes it easy to find a miswired switch.
+
+### Using the mini panel
+
+The app works with both panels. Under **Settings › Panel type**:
+- **Auto-detect** (the default) uses whichever panel is plugged in. The firmware tells the app which kind it is.
+- **Full panel** or **Mini panel** makes the app use only that panel, for example when both are plugged in.
+
+With the mini plugged in, the Keys page lists its two controls, **Switch** and **Master Alarm**, and the Panel page shows the mini faceplate. Key bindings are stored on each panel. Names and **Also open** programs are saved separately for each panel, so setting up the mini doesn't change the full panel's settings.
 
 ### Running in the background
 
@@ -212,7 +235,7 @@ Both scripts create their own `.venv` and install everything they need.
 
 **Continuous integration:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and pull request. It:
 - runs the tests on Windows and macOS;
-- compiles the firmware for both ItsyBitsy versions;
+- compiles the full and mini firmware for both ItsyBitsy versions;
 - builds the Windows `.exe` and the macOS `.app`.
 
 The results are attached to each run as artifacts. To publish a release, push a version tag:
@@ -229,7 +252,7 @@ The workflow then creates a GitHub Release with the Windows app, the Mac app and
 ## Project layout
 
 ```
-firmware/apollo_switch/   Arduino sketch for the ItsyBitsy 32u4
+firmware/apollo_switch/   Arduino sketch for the ItsyBitsy 32u4 (full panel, or the mini with APOLLO_MINI)
 app/
   src/                    Apollo LED app (PySide6)
     apollo_led_app.py     entry point: window, tray, pages
@@ -237,6 +260,7 @@ app/
     led.py                USB HID protocol (also a command-line tool)
     notify.py             reads Windows notifications / macOS Dock badges
     launcher.py           opens programs when switches turn ON
+    panels.py             the full and mini panel layouts
     *_page.py, widgets.py, theme.py, logo.py   the user interface
   tests/                  pytest suite (runs in CI)
   scripts/                icon export and README screenshots

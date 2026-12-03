@@ -10,7 +10,8 @@ import os
 import re
 
 from launcher import IS_MAC, launch, target_label
-from keynames import DEFAULT_NAMES, DEFAULT_PIN_HINTS, MODE_LABELS, action_text, combo_text
+from keynames import MODE_LABELS, action_text, combo_text
+from panels import get_model, section as panel_section
 from led import KEY_HOLD, KEY_NONE, KEY_TAP, PanelConfigError, read_buttons, read_key_map, write_key_map
 from widgets import ComboEditor, Segmented, card, label, section
 
@@ -34,7 +35,8 @@ class KeysPage(QWidget):
         super().__init__()
         self.win = win
         self.setObjectName("page")
-        self.entries = [blank_entry() for _ in DEFAULT_PIN_HINTS]
+        self.model = get_model(win.engine.status.get("model"))
+        self.entries = [blank_entry() for _ in range(self.model.buttons)]
         self.loaded = False
         self.dirty = False
         self.selected = 0
@@ -140,13 +142,26 @@ class KeysPage(QWidget):
         self.timer.start()
 
     # ---- helpers ----------------------------------------------------------------
-    @staticmethod
-    def default_name(i):
-        return DEFAULT_NAMES[i] if i < len(DEFAULT_NAMES) else f"Button {i + 1}"
+    def default_name(self, i):
+        names = self.model.names
+        return names[i] if i < len(names) else f"Button {i + 1}"
+
+    def set_model(self, model):
+        """A different kind of panel was plugged in (or chosen in Settings): start over."""
+        if model == self.model:
+            return
+        self.model = model
+        self.entries = [blank_entry() for _ in range(model.buttons)]
+        self.loaded = self.dirty = False
+        self.selected, self.last_bits = 0, 0
+        self.refresh_table()
+        self.table.selectRow(0)
+        self.on_select()
+        self.set_status("")
 
     def name_of(self, i):
         """Custom name if the user set one, else the faceplate name."""
-        name = self.win.cfg.setdefault("button_names", {}).get(str(i), "").strip()
+        name = panel_section(self.win.cfg, "button_names", self.model).get(str(i), "").strip()
         # Older versions saved their "Button 4 (pin A0)" default as if it were custom.
         if not name or re.fullmatch(r"Button \d+( \(pin \w+\))?", name):
             return self.default_name(i)
@@ -177,7 +192,7 @@ class KeysPage(QWidget):
             item.setText(text)
             item.setBackground(bg)
             if col == 1:
-                hint = DEFAULT_PIN_HINTS[i] if i < len(DEFAULT_PIN_HINTS) else ""
+                hint = self.model.pins[i] if i < len(self.model.pins) else ""
                 item.setToolTip(f"Button {i + 1}" + (f", {hint}" if hint else ""))
             if col == 5:
                 item.setToolTip(self.launch_target(i))
@@ -211,10 +226,10 @@ class KeysPage(QWidget):
 
     # ---- launch a program (app-side, not stored on the panel) ---------------------
     def launch_target(self, i):
-        return self.win.cfg.setdefault("launch", {}).get(str(i), "")
+        return panel_section(self.win.cfg, "launch", self.model).get(str(i), "")
 
     def set_launch_target(self, i, target):
-        launches = self.win.cfg.setdefault("launch", {})
+        launches = panel_section(self.win.cfg, "launch", self.model)
         if target.strip():
             launches[str(i)] = target.strip()
         else:
@@ -261,7 +276,7 @@ class KeysPage(QWidget):
         if self._populating:
             return
         i = self.selected
-        names = self.win.cfg.setdefault("button_names", {})
+        names = panel_section(self.win.cfg, "button_names", self.model)
         text = self.name_edit.text().strip()
         if text and text != self.default_name(i):
             names[str(i)] = text
